@@ -2830,7 +2830,7 @@
           <div class="lobby-card-body">
             <div>
               <div class="lobby-card-title">⚡ Зевс (Олимп)</div>
-              <div class="lobby-card-sub">Каскады 6×5 · 15 фриспинов</div>
+              <div class="lobby-card-sub">Каскады 6×5 · 10 фриспинов · макс 50×</div>
             </div>
             <span class="lobby-play-btn">Играть →</span>
           </div>
@@ -3146,12 +3146,13 @@
         <!-- Zeus Slot Stage -->
         <div class="luxury-card">
           <div class="paytable-strip">
-            <span class="pay-chip">👑 12+ = 50x</span>
-            <span class="pay-chip">⏳ 12+ = 25x</span>
-            <span class="pay-chip">💍 12+ = 15x</span>
-            <span class="pay-chip">🏆 12+ = 12x</span>
+            <span class="pay-chip">👑 12+ = 31x</span>
+            <span class="pay-chip">⏳ 12+ = 15x</span>
+            <span class="pay-chip">💍 12+ = 9x</span>
+            <span class="pay-chip">🏆 12+ = 7x</span>
             <span class="pay-chip">💎 8+ совп. = Победа!</span>
-            <span class="pay-chip" style="border-color:rgba(251,191,36,0.55); color:#fde68a;">⚡ Сферы ×2–×500</span>
+            <span class="pay-chip" style="border-color:rgba(251,191,36,0.55); color:#fde68a;">⚡ Сферы ×1–×25</span>
+            <span class="pay-chip" style="border-color:rgba(244,63,94,0.55); color:#fda4af;">🚫 Максимум 50×</span>
             <span class="pay-chip" style="border-color:rgba(56,189,248,0.55); color:#7dd3fc;">🧙 4+ Зевса = 10 Фриспинов</span>
           </div>
 
@@ -3774,6 +3775,7 @@
         rocketHist: store.get("mg_rhist", [2.14, 1.09, 6.45, 1.78, 14.20, 1.33, 3.05]),
         logs: store.get("mg_logs", []),
         assets: store.get("mg_assets", {}),
+        econVer: store.get("mg_econ_ver", 0),
         quests: store.get("mg_quests", {
           r3: { prog: 0, claimed: false },
           m1: { prog: 0, claimed: false },
@@ -3999,6 +4001,10 @@
         return eff < 0 && Math.random() * 100 < Math.abs(eff);
       }
 
+      // Гарантированные исходы при крайних значениях удачи
+      function luckGuaranteedLoss() { return getEffectiveLuck() <= -100; }
+      function luckGuaranteedWin() { return getEffectiveLuck() >= 100; }
+
       // ===== v9 ECONOMY TUNING: жёстче к игроку, меньшая щедрость =====
       const ECON = {
         minesEdge: 0.86,        // было 0.98 — повышенная комиссия казино в Минах
@@ -4010,6 +4016,7 @@
         roulDozen: 2.7,         // дюжина: 2.7x вместо 3x
         roulEven: 1.9,          // красное/чёрное/чёт/нечет: 1.9x вместо 2x
         orbSumCap: 20,          // максимум суммы сфер-множителей за спин
+        zeusWinCap: 50,         // ⚡ жёсткий максимум выигрыша в Зевсе — 50x
         slotWinCap: 120,        // максимум выигрыша за один спин (в ставках)
         rocketGrowth: 0.108,    // ракета растёт медленнее (было 0.13)
         rocketHouseEdge: 0.86,  // меньше «долгих» раундов (было 0.97)
@@ -5588,6 +5595,7 @@
       const dState = {
         spinning: false,
         forcedLoss: false,
+        forcedWin: false,
         bet: 100,
         freeSpins: 0,
         bonusTotal: 0,
@@ -5815,7 +5823,8 @@
         }
 
         dState.spinning = true;
-        dState.forcedLoss = rigPenaltyHits();
+        dState.forcedLoss = luckGuaranteedLoss() || rigPenaltyHits();
+        dState.forcedWin = !dState.forcedLoss && luckGuaranteedWin();
         Sound.tap();
         buzz(15);
         updateDogControls();
@@ -5833,6 +5842,17 @@
             return pickDogSym(c, false);
           });
         });
+
+        // +100% удачи: гарантированно подкладываем выигрышную линию
+        if (dState.forcedWin) {
+          const line = DOG_PAYLINES[Math.floor(Math.random() * DOG_PAYLINES.length)];
+          const pool = ["pug", "beagle", "poodle", "boss"];
+          const symId = pool[Math.floor(Math.random() * pool.length)];
+          const runLen = 3 + Math.floor(Math.random() * 3);
+          for (let c = 0; c < runLen && c < 5; c++) {
+            newGrid[c][line[c]] = { id: symId, mult: 0 };
+          }
+        }
 
         // Prevent duplicate scatters in same col
         [0, 2, 4].forEach((c) => {
@@ -6017,6 +6037,7 @@
       const zState = {
         spinning: false,
         forcedLoss: false,
+        forcedWin: false,
         bet: 100,
         freeSpins: 0,
         globalMult: 1,
@@ -6190,7 +6211,8 @@
         }
 
         zState.spinning = true;
-        zState.forcedLoss = rigPenaltyHits();
+        zState.forcedLoss = luckGuaranteedLoss() || rigPenaltyHits();
+        zState.forcedWin = !zState.forcedLoss && luckGuaranteedWin();
         Sound.tap();
         buzz(15);
         updateZeusControls();
@@ -6299,7 +6321,8 @@
           scatPayMult = (scatters >= 6 ? 100 : scatters === 5 ? 5 : 3) * 0.4;
           finalMult += scatPayMult;
         }
-        finalMult = Math.min(finalMult, ECON.slotWinCap);
+        if (zState.forcedWin && finalMult < 2) finalMult = 2;
+        finalMult = Math.min(finalMult, ECON.zeusWinCap);
 
         const payout = Math.round(baseBet * finalMult * 100) / 100;
         zState.spinning = false;
@@ -6412,6 +6435,7 @@
         active: false,
         busy: false,
         forcedLoss: false,
+        forcedWin: false,
         bet: 100,
         shoe: [],
         dealer: [],
@@ -6575,24 +6599,30 @@
         bjState.hideHole = true;
         bjState.player = [drawCard(), drawCard()];
         bjState.dealer = [drawCard(), drawCard()];
-        bjState.forcedLoss = rigPenaltyHits();
-        if (bjState.forcedLoss) {
-          const suits = ["♠", "♥", "♦", "♣"];
-          const mkCard = (v) => {
-            const s = suits[Math.floor(Math.random() * 4)];
-            return {
-              r: v === 11 ? "A" : v === 10 ? "10" : String(v),
-              s,
-              val: v,
-              red: s === "♥" || s === "♦"
-            };
+        bjState.forcedLoss = luckGuaranteedLoss() || rigPenaltyHits();
+        bjState.forcedWin = !bjState.forcedLoss && luckGuaranteedWin();
+        const suits = ["♠", "♥", "♦", "♣"];
+        const mkCard = (v) => {
+          const s = suits[Math.floor(Math.random() * 4)];
+          return {
+            r: v === 11 ? "A" : v === 10 ? "10" : String(v),
+            s,
+            val: v,
+            red: s === "♥" || s === "♦"
           };
+        };
+        if (bjState.forcedLoss) {
+          // −100% удачи: мёртвая рука 12..16 против дилера 17..20
           const lows = [[10, 2], [10, 3], [10, 4], [9, 4], [9, 5], [8, 5], [7, 6], [10, 6]];
           const pr = lows[Math.floor(Math.random() * lows.length)];
-          bjState.player = [mkCard(pr[0]), mkCard(pr[1])]; // 12..16
-          const dv = 17 + Math.floor(Math.random() * 4);   // 17..20
+          bjState.player = [mkCard(pr[0]), mkCard(pr[1])];
+          const dv = 17 + Math.floor(Math.random() * 4);
           const c1 = Math.min(10, dv - 2);
           bjState.dealer = [mkCard(c1), mkCard(dv - c1)];
+        } else if (bjState.forcedWin) {
+          // +100% удачи: 20 против 18 — гарантированная победа
+          bjState.player = [mkCard(10), mkCard(10)];
+          bjState.dealer = [mkCard(10), mkCard(8)];
         }
 
         const pSum = calcHand(bjState.player);
@@ -7214,17 +7244,18 @@
       }
 
       // ==================== EARNING SYSTEM & LUXURY ASSETS SHOP ====================
+      // ===== v10: у каждого объекта ОГРАНИЧЕННЫЙ тираж, доход пересчитан =====
       const SHOP_ITEMS = [
-        { id: "watch",     cat: "cars",    catLabel: "⌚ Часы",      title: "Швейцарские золотые часы",    desc: "Статусный турбийон · Доход с VIP-аукционов",  basePrice: 15000,     income: 35,     imgKey: "shop_watch" },
-        { id: "supercar",  cat: "cars",    catLabel: "🏎️ Авто",      title: "Спорткар GT V12",             desc: "Сдаётся в элитный прокат у казино",           basePrice: 75000,     income: 160,    imgKey: "shop_supercar" },
-        { id: "suv",       cat: "cars",    catLabel: "🚙 Авто",      title: "Бронированный Люкс-SUV",      desc: "VIP-трансфер для гостей Монако",              basePrice: 180000,    income: 380,    imgKey: "shop_suv" },
-        { id: "cottage",   cat: "houses",  catLabel: "🏡 Дома",      title: "Коттедж с бассейном",         desc: "Посуточная аренда премиум-класса",            basePrice: 350000,    income: 750,    imgKey: "shop_cottage" },
-        { id: "penthouse", cat: "houses",  catLabel: "🏙️ Дома",      title: "Пентхаус в небоскрёбе",       desc: "Панорамная терраса и стабильная рента",       basePrice: 850000,    income: 1900,   imgKey: "shop_penthouse" },
-        { id: "villa",     cat: "houses",  catLabel: "🏰 Дома",      title: "Вилла на скале в Монако",     desc: "Личная резиденция с инфинити-бассейном",      basePrice: 2200000,   income: 5200,   imgKey: "shop_villa" },
-        { id: "yacht",     cat: "fleet",   catLabel: "🛥️ Флот",      title: "Суперъяхта «Monaco Pearl»",   desc: "Морские чартеры по Лазурному берегу",         basePrice: 5000000,   income: 12000,  imgKey: "shop_yacht" },
-        { id: "jet",       cat: "fleet",   catLabel: "✈️ Авиация",   title: "Частный бизнес-джет",         desc: "Международные VIP-перелёты без задержек",     basePrice: 12000000,  income: 30000,  imgKey: "shop_jet" },
-        { id: "island",    cat: "islands", catLabel: "🏝️ Острова",   title: "Личный тропический остров",   desc: "Собственный курорт с виллами на воде",        basePrice: 35000000,  income: 95000,  imgKey: "shop_island" },
-        { id: "tower",     cat: "islands", catLabel: "👑 Мега-актив",title: "Отель-небоскрёб «Корона»",    desc: "Главная жемчужина империи MONACO GOLD",       basePrice: 100000000, income: 300000, imgKey: "shop_tower" }
+        { id: "watch",     cat: "cars",    catLabel: "⌚ Часы",      title: "Швейцарские золотые часы",    desc: "Статусный турбийон · Доход с VIP-аукционов",  basePrice: 15000,      income: 22,     limit: 3, imgKey: "shop_watch" },
+        { id: "supercar",  cat: "cars",    catLabel: "🏎️ Авто",      title: "Спорткар GT V12",             desc: "Сдаётся в элитный прокат у казино",           basePrice: 75000,      income: 95,     limit: 2, imgKey: "shop_supercar" },
+        { id: "suv",       cat: "cars",    catLabel: "🚙 Авто",      title: "Бронированный Люкс-SUV",      desc: "VIP-трансфер для гостей Монако",              basePrice: 180000,     income: 210,    limit: 2, imgKey: "shop_suv" },
+        { id: "cottage",   cat: "houses",  catLabel: "🏡 Дома",      title: "Коттедж с бассейном",         desc: "Посуточная аренда премиум-класса",            basePrice: 350000,     income: 380,    limit: 2, imgKey: "shop_cottage" },
+        { id: "penthouse", cat: "houses",  catLabel: "🏙️ Дома",      title: "Пентхаус в небоскрёбе",       desc: "Панорамная терраса и стабильная рента",       basePrice: 850000,     income: 850,    limit: 2, imgKey: "shop_penthouse" },
+        { id: "villa",     cat: "houses",  catLabel: "🏰 Дома",      title: "Вилла на скале в Монако",     desc: "Личная резиденция с инфинити-бассейном",      basePrice: 2200000,    income: 2000,   limit: 1, imgKey: "shop_villa" },
+        { id: "yacht",     cat: "fleet",   catLabel: "🛥️ Флот",      title: "Суперъяхта «Monaco Pearl»",   desc: "Морские чартеры по Лазурному берегу",         basePrice: 5000000,    income: 4200,   limit: 1, imgKey: "shop_yacht" },
+        { id: "jet",       cat: "fleet",   catLabel: "✈️ Авиация",   title: "Частный бизнес-джет",         desc: "Международные VIP-перелёты без задержек",     basePrice: 12000000,   income: 9000,   limit: 1, imgKey: "shop_jet" },
+        { id: "island",    cat: "islands", catLabel: "🏝️ Острова",   title: "Личный тропический остров",   desc: "Собственный курорт с виллами на воде",        basePrice: 35000000,   income: 24000,  limit: 1, imgKey: "shop_island" },
+        { id: "tower",     cat: "islands", catLabel: "👑 Мега-актив",title: "Отель-небоскрёб «Корона»",    desc: "Главная жемчужина империи MONACO GOLD",       basePrice: 100000000,  income: 65000,  limit: 1, imgKey: "shop_tower" }
       ];
 
       const DAILY_REWARDS = [2000, 3500, 5000, 7500, 10000, 15000, 25000];
@@ -7388,6 +7419,14 @@
         return Math.max(0, Math.floor(app.assets[id] || 0));
       }
 
+      function getAssetLimit(item) {
+        return Math.max(1, Math.floor(item.limit || 1));
+      }
+
+      function getAssetLeft(item) {
+        return Math.max(0, getAssetLimit(item) - getAssetCount(item.id));
+      }
+
       function getAssetPrice(item) {
         const cnt = getAssetCount(item.id);
         return Math.round(item.basePrice * Math.pow(1.35, cnt));
@@ -7419,7 +7458,7 @@
 
       function getTapPayout() {
         const passive = getPassivePerSec();
-        return Math.round(250 + passive * 0.25);
+        return Math.round(200 + passive * 0.20);
       }
 
       function renderShopTop() {
@@ -7518,15 +7557,18 @@
 
         items.forEach((item) => {
           const cnt = getAssetCount(item.id);
+          const limit = getAssetLimit(item);
+          const left = getAssetLeft(item);
           const price = getAssetPrice(item);
-          const canBuy = app.balance >= price;
+          const soldOut = left <= 0;
+          const canBuy = !soldOut && app.balance >= price;
 
           const card = document.createElement("div");
           card.className = `shop-card${cnt > 0 ? " owned" : ""}`;
           card.innerHTML = `
             <div class="shop-card-img-wrap">
               <span class="shop-cat-badge">${item.catLabel}</span>
-              ${cnt > 0 ? `<span class="shop-owned-badge">Куплено ×${cnt}</span>` : ""}
+              ${cnt > 0 ? `<span class="shop-owned-badge">Куплено ${cnt}/${limit}</span>` : `<span class="shop-owned-badge" style="background:rgba(255,255,255,0.08); color:#cbd5e1;">Тираж ${limit} шт.</span>`}
               <img src="${SLOT_ART[item.imgKey] || ""}" alt="${item.title}" />
             </div>
             <div class="shop-card-body">
@@ -7536,13 +7578,19 @@
                 <span style="color:var(--emerald-bright);">+${fmt(item.income)} ₽/сек</span>
                 <span style="color:var(--gold-300);">${fmt(price)} ₽</span>
               </div>
+              <div class="shop-card-meta" style="margin-top:4px; font-size:0.72rem; color:${soldOut ? "#fda4af" : "#cbd5e1"};">
+                <span>${soldOut ? "🚫 Весь тираж выкуплен" : `Доступно ещё: ${left} из ${limit}`}</span>
+                <span>окупаемость ~${Math.round(item.basePrice / item.income / 60)} мин</span>
+              </div>
             </div>
           `;
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "shop-buy-btn";
           btn.disabled = !canBuy;
-          btn.textContent = cnt > 0 ? `Улучшить за ${fmt(price)} ₽` : `Купить за ${fmt(price)} ₽`;
+          btn.textContent = soldOut
+            ? "🚫 Лимит исчерпан"
+            : (cnt > 0 ? `Улучшить за ${fmt(price)} ₽` : `Купить за ${fmt(price)} ₽`);
           btn.addEventListener("click", () => buyShopAsset(item));
           card.querySelector(".shop-card-body").appendChild(btn);
           grid.appendChild(card);
@@ -7550,6 +7598,11 @@
       }
 
       function buyShopAsset(item) {
+        const limit = getAssetLimit(item);
+        if (getAssetCount(item.id) >= limit) {
+          toast(`🚫 Лимит по объекту «${item.title}» исчерпан (максимум ${limit} шт.)`);
+          return;
+        }
         const price = getAssetPrice(item);
         if (app.balance < price) {
           toast("Недостаточно ₽ для покупки!");
@@ -7564,7 +7617,8 @@
         refreshWallet("win");
         renderShop();
         syncRealOnline();
-        toast(`Поздравляем! Куплено: ${item.title} (+${fmt(item.income)} ₽/сек)`);
+        const leftNow = getAssetLeft(item);
+        toast(`Поздравляем! Куплено: ${item.title} (+${fmt(item.income)} ₽/сек)${leftNow > 0 ? ` · осталось ${leftNow} шт.` : " · тираж выкуплен"}`);
       }
 
       document.querySelectorAll("[data-sfilter]").forEach((btn) => {
@@ -7615,8 +7669,35 @@
         });
       }
 
+      // Пересчёт дохода v10: лимиты тиража + новые ставки ₽/сек + возврат за излишки
+      function migrateEconomyV10() {
+        if ((app.econVer || 0) >= 10) return;
+        let refund = 0;
+        const trimmed = [];
+        SHOP_ITEMS.forEach((it) => {
+          const cnt = getAssetCount(it.id);
+          const limit = getAssetLimit(it);
+          if (cnt > limit) {
+            const excess = cnt - limit;
+            refund += Math.round(it.basePrice * excess);
+            app.assets[it.id] = limit;
+            trimmed.push(`${it.title} ×${excess}`);
+          }
+        });
+        app.econVer = 10;
+        if (refund > 0) {
+          app.balance = Math.round((app.balance + refund) * 100) / 100;
+          setTimeout(() => toast(`♻️ Пересчёт дохода: лимиты тиража введены, за излишки возвращено ${fmt(refund)} ₽`), 900);
+        }
+        store.set("mg_econ_ver", 10);
+        store.set("mg_assets", app.assets);
+        saveAll();
+        if (trimmed.length) console.log("[ECON v10] урезано:", trimmed.join(", "));
+      }
+
       function initEconomy() {
         ensureDailyQuestsFresh();
+        migrateEconomyV10();
         // Offline passive income up to 4 hours
         const passive = getPassivePerSec();
         const elapsedSec = Math.max(0, Math.min(14400, Math.floor((Date.now() - (app.lastTickTs || Date.now())) / 1000)));
